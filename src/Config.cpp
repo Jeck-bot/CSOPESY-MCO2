@@ -88,7 +88,8 @@ bool parseConfig(std::istream& input, Config& config, std::string& error) {
                 return false;
             }
         } else if (key == "quantum-cycles") {
-            if (!parseNumber(key, value, 1, kMaxValue, result.quantumCycles, error)) {
+            // 0 is allowed here because only rr uses the quantum; rr rejects it below.
+            if (!parseNumber(key, value, 0, kMaxValue, result.quantumCycles, error)) {
                 return false;
             }
         } else if (key == "batch-process-freq") {
@@ -129,6 +130,11 @@ bool parseConfig(std::istream& input, Config& config, std::string& error) {
         // Unknown keys are ignored.
     }
 
+    // Checked here because "scheduler" may come after "quantum-cycles" in the file.
+    if (result.scheduler == SchedulerType::RR && result.quantumCycles == 0) {
+        error = "quantum-cycles must be at least 1 for the rr scheduler.";
+        return false;
+    }
     if (result.minIns > result.maxIns) {
         error = "min-ins (" + std::to_string(result.minIns) + ") cannot be greater than max-ins (" +
                 std::to_string(result.maxIns) + ").";

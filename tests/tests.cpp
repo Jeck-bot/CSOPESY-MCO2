@@ -217,6 +217,15 @@ TEST(rejectsValuesOutsideTheRanges) {
     CHECK(!parse("delay-per-exec 4294967297", config, error));
 }
 
+TEST(onlyRoundRobinNeedsAQuantum) {
+    Config config;
+    std::string error;
+    CHECK(parse("quantum-cycles 0 scheduler \"fcfs\"", config, error));
+    CHECK(config.quantumCycles == 0);
+    CHECK(!parse("scheduler \"rr\" quantum-cycles 0", config, error));
+    CHECK(!parse("quantum-cycles 0 scheduler \"rr\"", config, error));
+}
+
 TEST(rejectsNonNumericValues) {
     Config config;
     std::string error;
