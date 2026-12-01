@@ -464,8 +464,10 @@ TEST(randomStatementsStayWithinTheirBudget) {
 
 TEST(generatesEveryInstructionType) {
     std::set<InstructionType> seen;
-    for (uint32_t seed = 1; seed <= 2000; ++seed) {
-        std::minstd_rand rng(seed);
+    // One generator for every draw: minstd_rand's first output is tiny for small seeds, so
+    // reseeding with 1, 2, 3, ... would keep picking the first instruction type.
+    std::minstd_rand rng(1);
+    for (int i = 0; i < 2000; ++i) {
         seen.insert(randomStatement(rng, "p01", 1024, 0, 1000).type);
     }
     CHECK(seen.size() == 8);
@@ -477,8 +479,8 @@ TEST(readAndWriteUseEvenAddressesPastTheSymbolTable) {
     bool foundRead = false;
     bool foundWrite = false;
     bool valid = true;
-    for (uint32_t seed = 1; seed <= 2000; ++seed) {
-        std::minstd_rand rng(seed);
+    std::minstd_rand rng(1);
+    for (int i = 0; i < 2000; ++i) {
         Instruction statement = randomStatement(rng, "p01", 1024, 0, 1);
         if (statement.type == InstructionType::READ) {
             foundRead = true;
@@ -500,8 +502,8 @@ TEST(readAndWriteUseEvenAddressesPastTheSymbolTable) {
 TEST(smallestProcessesReadAndWriteAnywhereInTheirMemory) {
     bool found = false;
     bool inRange = true;
-    for (uint32_t seed = 1; seed <= 2000; ++seed) {
-        std::minstd_rand rng(seed);
+    std::minstd_rand rng(1);
+    for (int i = 0; i < 2000; ++i) {
         Instruction statement = randomStatement(rng, "p01", 64, 0, 1);
         if (statement.type == InstructionType::READ || statement.type == InstructionType::WRITE) {
             found = true;
