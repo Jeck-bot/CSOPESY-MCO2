@@ -1755,6 +1755,26 @@ TEST(memoryReportCountsCoreTicksAndProcessMemory) {
     CHECK(executedOf(scheduler, "p") == 8); // one page fault tick, then one DECLARE per tick
 }
 
+TEST(coresWaitingForMemoryCountAsIdle) {
+    // 1 frame for 2 processes that each need it.
+    Config config = testConfig(2, SchedulerType::FCFS, 5, 1, 1, 0);
+    config.maxOverallMem = 256;
+    config.memPerFrame = 256;
+    Scheduler scheduler(config, 1, kSchedulerStore);
+    CHECK(scheduler.createProcess("a", 256, {makeDeclare("x", 1), makeDeclare("x", 2)}));
+    CHECK(scheduler.createProcess("b", 256, {makeDeclare("x", 3), makeDeclare("x", 4)}));
+    scheduler.tick(); // both get a core
+    scheduler.tick(); // a loads its page; b is refused the pinned frame
+    Utilization usage = scheduler.utilization();
+    CHECK(usage.coresUsed == 1 && usage.running.size() == 2); // b is still listed
+    MemoryReport report = scheduler.memoryReport();
+    CHECK(report.coresUsed == 1 && report.activeTicks == 1 && report.idleTicks == 3);
+    for (int i = 0; i < 20; ++i) {
+        scheduler.tick();
+    }
+    CHECK(scheduler.utilization().finished.size() == 2);
+}
+
 TEST(backgroundThreadRunsTicksUntilStopped) {
     Scheduler scheduler(testConfig(1, SchedulerType::FCFS, 5, 1000000, 1000000, 0), 1, kSchedulerStore);
     scheduler.createProcess("a", 1024);

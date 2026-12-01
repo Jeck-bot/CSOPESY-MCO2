@@ -89,3 +89,5 @@ first needs it, which costs a CPU tick (a page fault). When no frame is free,
 the page loaded longest ago is moved to the backing store,
 csopesy-backing-store.txt in the folder the program runs from. The file
 lists every swapped-out page and can be opened at any time.
+A core whose process is waiting for a frame counts as idle, although
+screen -ls still lists that process as running.

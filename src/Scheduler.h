@@ -43,7 +43,7 @@ struct ProcessRow {
 struct Utilization {
     uint32_t coresUsed = 0;
     uint32_t coreCount = 0;
-    std::vector<ProcessRow> running;  // processes on cores, in core order
+    std::vector<ProcessRow> running;  // processes on cores, in core order, waiting ones included
     std::vector<ProcessRow> finished; // in the order they finished
 };
 
@@ -74,8 +74,8 @@ struct MemoryReport {
     uint64_t totalBytes = 0;
     uint64_t usedBytes = 0;               // bytes of all frames in use
     std::vector<ProcessMemory> processes; // unfinished processes holding frames, in ID order
-    uint64_t idleTicks = 0;               // core-ticks without a process
-    uint64_t activeTicks = 0;             // core-ticks with a process
+    uint64_t idleTicks = 0;               // core-ticks without a process, or waiting for memory
+    uint64_t activeTicks = 0;             // all other core-ticks
     uint64_t pagedIn = 0;
     uint64_t pagedOut = 0;
 };
@@ -85,7 +85,8 @@ struct MemoryReport {
 // Memory: a process's page table is made when it first gets a core. Before each instruction, the
 // core checks that the pages it needs are loaded. If not, that tick is a page fault: the pages are
 // loaded (evicting others to the backing store if needed) and pinned, and the instruction runs on
-// a later tick. Finished and crashed processes free their memory.
+// a later tick. A core refused a frame (all are pinned) waits: it counts as idle, not used, until
+// its pages can be loaded. Finished and crashed processes free their memory.
 class Scheduler {
 public:
     Scheduler(const Config& config, uint64_t seed, std::string backingStorePath = "csopesy-backing-store.txt");
@@ -125,6 +126,10 @@ private:
     struct CpuCore {
         std::shared_ptr<Process> process; // null when idle
         uint64_t quantumUsed = 0;         // ticks since this process was dispatched
+        bool waitingForMemory = false;    // refused a frame on its last page fault
+
+        // Whether the core counts as used: it has a process that isn't waiting for memory.
+        bool busy() const { return process && !waitingForMemory; }
     };
 
     // A process with a random length in [min-ins, max-ins].

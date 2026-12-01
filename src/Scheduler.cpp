@@ -57,11 +57,11 @@ void Scheduler::tick() {
             ++idleTicks;
             continue;
         }
-        ++activeTicks;
         Process& process = *core.process;
         int id = process.getId();
 
         if (process.delayLeft > 0) {
+            ++activeTicks;
             --process.delayLeft; // busy-waiting: the process keeps the core
         } else {
             std::vector<uint64_t> pages = process.pagesFor(process.peek(), memory.frameBytes());
@@ -70,8 +70,11 @@ void Scheduler::tick() {
             if (!loaded) {
                 // Page fault: load the pages this tick (if enough frames can be freed) and run the
                 // instruction on a later tick. Loaded pages stay pinned until it runs.
-                memory.pageIn(id, pages);
+                core.waitingForMemory = !memory.pageIn(id, pages);
+                ++(core.waitingForMemory ? idleTicks : activeTicks);
             } else {
+                ++activeTicks;
+                core.waitingForMemory = false;
                 StepResult result = process.step(static_cast<int>(i), memory);
                 memory.unpin(id);
                 process.delayLeft = config.delayPerExec;
@@ -111,6 +114,7 @@ void Scheduler::tick() {
             core.process = std::move(readyQueue.front());
             readyQueue.pop_front();
             core.quantumUsed = 0;
+            core.waitingForMemory = false;
             // A process gets its memory the first time it is on a core.
             memory.allocate(core.process->getId(), core.process->getName(), core.process->getMemoryBytes());
         }
@@ -191,8 +195,10 @@ Utilization Scheduler::utilization() const {
     usage.coreCount = static_cast<uint32_t>(cores.size());
     for (size_t i = 0; i < cores.size(); ++i) {
         if (cores[i].process) {
-            ++usage.coresUsed;
             usage.running.push_back(rowFor(*cores[i].process, static_cast<int>(i)));
+        }
+        if (cores[i].busy()) {
+            ++usage.coresUsed;
         }
     }
     for (const std::shared_ptr<Process>& process : finished) {
@@ -206,7 +212,7 @@ MemoryReport Scheduler::memoryReport() const {
     MemoryReport report;
     report.coreCount = static_cast<uint32_t>(cores.size());
     for (const CpuCore& core : cores) {
-        if (core.process) {
+        if (core.busy()) {
             ++report.coresUsed;
         }
     }
