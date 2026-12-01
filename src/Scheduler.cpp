@@ -76,12 +76,14 @@ void Scheduler::tick() {
                 // Page fault: load the pages this tick (if enough frames can be freed) and run the
                 // instruction on a later tick. Loaded pages stay pinned until it runs.
                 core.waitingForMemory = !memory.pageIn(id, pages);
+                core.pagesPinned = !core.waitingForMemory;
                 ++(core.waitingForMemory ? idleTicks : activeTicks);
             } else {
                 ++activeTicks;
                 core.waitingForMemory = false;
                 StepResult result = process.step(static_cast<int>(i), memory);
                 memory.unpin(id);
+                core.pagesPinned = false;
                 process.delayLeft = config.delayPerExec;
                 if (result == StepResult::FINISHED || result == StepResult::CRASHED) {
                     memory.release(id);
@@ -97,7 +99,8 @@ void Scheduler::tick() {
         }
 
         ++core.quantumUsed;
-        if (config.scheduler == SchedulerType::RR && core.quantumUsed >= config.quantumCycles && !readyQueue.empty()) {
+        if (config.scheduler == SchedulerType::RR && core.quantumUsed >= config.quantumCycles && !readyQueue.empty() &&
+            !core.pagesPinned) {
             readyQueue.push_back(std::move(core.process));
         }
     }
@@ -120,6 +123,7 @@ void Scheduler::tick() {
             readyQueue.pop_front();
             core.quantumUsed = 0;
             core.waitingForMemory = false;
+            core.pagesPinned = false;
             // A process gets its memory the first time it is on a core.
             memory.allocate(core.process->getId(), core.process->getName(), core.process->getMemoryBytes());
         }

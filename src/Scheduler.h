@@ -19,11 +19,9 @@
 #include "MemoryManager.h"
 #include "Process.h"
 
-// scheduler-start counts batch-process-freq in batch cycles of this many CPU ticks (200 ms), so the
-// cores run faster than processes arrive. The quiz's expected outputs need this: Q3 (8 cores,
-// batch-process-freq 1, 100 instructions) must end mostly finished, and Q4 (1 core, X in [10, 30],
-// delay Y in [1, 5]) must go idle between processes. Counting in raw ticks makes both impossible.
-constexpr uint64_t kTicksPerBatchCycle = 20;
+// scheduler-start counts batch-process-freq in CPU ticks, as the spec says: at 1, a new process is
+// generated every tick.
+constexpr uint64_t kTicksPerBatchCycle = 1;
 
 // The backing store file is rewritten at most once every this many ticks (200 ms). Rewriting the
 // whole file on every tick of heavy paging would slow the ticks and the console down.
@@ -88,7 +86,8 @@ struct MemoryReport {
 // a later tick. A core refused a frame (all are pinned) waits: it counts as idle, not used, until
 // its pages can be loaded. An instruction that needs more pages than there are frames runs once as
 // many as fit are loaded, swapping in the others as it goes. Finished and crashed processes free
-// their memory.
+// their memory. Round-robin doesn't preempt a process holding pages for an instruction that hasn't
+// run, since its pinned frames would stay unusable while it waits in the ready queue.
 class Scheduler {
 public:
     Scheduler(const Config& config, uint64_t seed, std::string backingStorePath = "csopesy-backing-store.txt");
@@ -129,6 +128,7 @@ private:
         std::shared_ptr<Process> process; // null when idle
         uint64_t quantumUsed = 0;         // ticks since this process was dispatched
         bool waitingForMemory = false;    // refused a frame on its last page fault
+        bool pagesPinned = false;         // loaded pages for an instruction that hasn't run yet
 
         // Whether the core counts as used: it has a process that isn't waiting for memory.
         bool busy() const { return process && !waitingForMemory; }

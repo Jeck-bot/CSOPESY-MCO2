@@ -43,6 +43,7 @@ Space-separated "key value" pairs. Missing keys keep their defaults.
     mem-per-frame                frame and page size in bytes (default 256)
     min-mem-per-proc             memory of scheduler-start processes, rolled
     max-mem-per-proc             from this range (defaults 4096 and 4096)
+batch-process-freq is counted in CPU ticks (one tick is 10 ms).
 Memory sizes are powers of 2 from 64 to 65536 bytes.
 
 Commands

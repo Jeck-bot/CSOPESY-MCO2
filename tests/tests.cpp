@@ -1811,6 +1811,20 @@ TEST(instructionsLargerThanMemorySwapPagesWhileTheyRun) {
     }
 }
 
+TEST(roundRobinWaitsForALoadedInstructionToRunBeforePreempting) {
+    Scheduler scheduler(testConfig(1, SchedulerType::RR, 1, 1, 1, 0), 1, kSchedulerStore);
+    CHECK(scheduler.createProcess("a", 256, {makeDeclare("x", 1), makeDeclare("x", 2)}));
+    CHECK(scheduler.createProcess("b", 256, {makeDeclare("x", 3), makeDeclare("x", 4)}));
+    scheduler.tick(); // a gets the core
+    scheduler.tick(); // a's page fault uses up its quantum, but it keeps the core
+    Utilization usage = scheduler.utilization();
+    CHECK(usage.running.size() == 1 && usage.running[0].name == "a");
+    scheduler.tick(); // a runs its instruction, then gives way to b
+    CHECK(executedOf(scheduler, "a") == 1);
+    usage = scheduler.utilization();
+    CHECK(usage.running.size() == 1 && usage.running[0].name == "b");
+}
+
 TEST(backgroundThreadRunsTicksUntilStopped) {
     Scheduler scheduler(testConfig(1, SchedulerType::FCFS, 5, 1000000, 1000000, 0), 1, kSchedulerStore);
     scheduler.createProcess("a", 1024);
