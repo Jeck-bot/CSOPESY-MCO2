@@ -124,13 +124,13 @@ bool Process::execute(const Instruction& instruction, int core, MemoryManager& m
         if (!isValidAddress(instruction.address)) {
             return false;
         }
-        store(instruction.variable, memory.read16(id, instruction.address), memory);
+        store(instruction.variable, memory.load16(id, instruction.address), memory);
         break;
     case InstructionType::WRITE:
         if (!isValidAddress(instruction.address)) {
             return false;
         }
-        memory.write16(id, instruction.address, read(instruction.first, memory));
+        memory.store16(id, instruction.address, read(instruction.first, memory));
         break;
     case InstructionType::FOR:
         break; // nextInstruction() enters loops itself
@@ -292,19 +292,19 @@ std::optional<size_t> Process::slotOf(const std::string& variable, MemoryManager
     }
     symbols.push_back(variable);
     size_t slot = symbols.size() - 1;
-    memory.write16(id, 2 * static_cast<uint64_t>(slot), 0); // a new variable starts at 0
+    memory.store16(id, 2 * static_cast<uint64_t>(slot), 0); // a new variable starts at 0
     return slot;
 }
 
 uint16_t Process::load(const std::string& variable, MemoryManager& memory) {
     // Variables used before being declared start at 0.
     std::optional<size_t> slot = slotOf(variable, memory);
-    return slot ? memory.read16(id, 2 * static_cast<uint64_t>(*slot)) : 0;
+    return slot ? memory.load16(id, 2 * static_cast<uint64_t>(*slot)) : 0;
 }
 
 void Process::store(const std::string& variable, uint16_t value, MemoryManager& memory) {
     if (std::optional<size_t> slot = slotOf(variable, memory)) {
-        memory.write16(id, 2 * static_cast<uint64_t>(*slot), value);
+        memory.store16(id, 2 * static_cast<uint64_t>(*slot), value);
     }
 }
 

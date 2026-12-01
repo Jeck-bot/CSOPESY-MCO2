@@ -86,7 +86,9 @@ struct MemoryReport {
 // core checks that the pages it needs are loaded. If not, that tick is a page fault: the pages are
 // loaded (evicting others to the backing store if needed) and pinned, and the instruction runs on
 // a later tick. A core refused a frame (all are pinned) waits: it counts as idle, not used, until
-// its pages can be loaded. Finished and crashed processes free their memory.
+// its pages can be loaded. An instruction that needs more pages than there are frames runs once as
+// many as fit are loaded, swapping in the others as it goes. Finished and crashed processes free
+// their memory.
 class Scheduler {
 public:
     Scheduler(const Config& config, uint64_t seed, std::string backingStorePath = "csopesy-backing-store.txt");

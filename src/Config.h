@@ -25,6 +25,8 @@ struct Config {
     uint64_t maxMemPerProc = 4096;               // max-mem-per-proc   processes, rolled in [min, max]
 };
 
+constexpr uint64_t kMaxMemoryBytes = 65536; // 2^16, the largest memory size
+
 // True if bytes is a power of 2 from 64 (2^6) to 65536 (2^16), the spec's range for every memory size.
 bool isValidMemorySize(uint64_t bytes);
 

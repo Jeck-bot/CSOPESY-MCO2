@@ -55,7 +55,8 @@ Main menu:
                                create a process that runs 1 to 50 instructions,
                                separated by semicolons, and open its screen;
                                without a size, one is rolled as for
-                               scheduler-start
+                               scheduler-start, then raised if needed to hold
+                               the program's READ and WRITE addresses
     screen -s <process name>   reopen a running process's screen
     screen -r <process name>   reopen a running process's screen, or say why
                                a process shut down
@@ -89,5 +90,7 @@ first needs it, which costs a CPU tick (a page fault). When no frame is free,
 the page loaded longest ago is moved to the backing store,
 csopesy-backing-store.txt in the folder the program runs from. The file
 lists every swapped-out page and can be opened at any time.
+An instruction that needs more pages than there are frames swaps them in
+one at a time as it runs.
 A core whose process is waiting for a frame counts as idle, although
 screen -ls still lists that process as running.

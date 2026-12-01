@@ -48,7 +48,8 @@ public:
     // variable, and the pages holding a valid READ or WRITE address.
     std::vector<uint64_t> pagesFor(const Instruction& instruction, uint64_t frameBytes) const;
 
-    // Runs the next instruction on core; the pages it needs (pagesFor) must be resident. Returns
+    // Runs the next instruction on core; the pages it needs (pagesFor), or as many as there are
+    // frames for, must be resident. Returns
     // SLEPT after a SLEEP (see getSleepTicks()), FINISHED after the last instruction, and CRASHED
     // when it accessed an address outside the process's memory, which shuts the process down.
     StepResult step(int core, MemoryManager& memory);

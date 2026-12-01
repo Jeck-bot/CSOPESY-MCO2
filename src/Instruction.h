@@ -41,6 +41,11 @@ constexpr int kMaxForNesting = 3;
 // Number of instructions a statement executes: 1, or for a FOR, its body's count times repeats.
 uint64_t executedCount(const Instruction& statement);
 
+// The smallest memory size, at least minimumBytes (a valid memory size), that holds the uint16 at
+// every READ and WRITE address in program. Addresses past the largest memory size are ignored, so
+// they stay access violations.
+uint64_t memoryForProgram(const std::vector<Instruction>& program, uint64_t minimumBytes);
+
 // Generates a random statement that executes between 1 and maxCount instructions, for a process
 // with memoryBytes (at least 64) of memory. depth is the number of FOR loops around it; a FOR is only
 // generated below kMaxForNesting. READ and WRITE use even addresses past the 64-byte symbol table,

@@ -50,7 +50,7 @@ std::string withoutQuotes(const std::string& text) {
 } // namespace
 
 bool isValidMemorySize(uint64_t bytes) {
-    return bytes >= 64 && bytes <= 65536 && (bytes & (bytes - 1)) == 0;
+    return bytes >= 64 && bytes <= kMaxMemoryBytes && (bytes & (bytes - 1)) == 0;
 }
 
 std::optional<uint64_t> parseMemorySize(const std::string& text) {

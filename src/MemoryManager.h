@@ -42,6 +42,12 @@ public:
     uint16_t read16(int id, uint64_t address) const;
     void write16(int id, uint64_t address, uint16_t value);
 
+    // read16 and write16 for a running instruction: a byte whose page isn't resident is paged in
+    // first, which may evict the process's other pages. This only happens to an instruction that
+    // needs more pages than there are frames; the process must then hold at least one frame.
+    uint16_t load16(int id, uint64_t address);
+    void store16(int id, uint64_t address, uint16_t value);
+
     // Frees the process's frames and its pages in the backing store.
     void release(int id);
 
@@ -49,6 +55,7 @@ public:
     void flush();
 
     uint64_t frameBytes() const;
+    size_t frameCount() const;
     uint64_t totalBytes() const;
     uint64_t usedBytes() const;          // bytes of all frames in use
     uint64_t residentBytes(int id) const; // bytes of the process's frames
@@ -68,6 +75,7 @@ private:
     };
 
     std::optional<size_t> physicalAddress(int id, uint64_t address) const;
+    void makeResident(int id, uint64_t address); // pages in the page holding address if needed
     size_t takeFrame(); // a free frame, evicting the oldest unpinned one if none is free
     void load(int id, PageTable& table, uint64_t page, size_t frame);
 

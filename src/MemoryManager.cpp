@@ -97,6 +97,35 @@ void MemoryManager::write16(int id, uint64_t address, uint16_t value) {
     }
 }
 
+uint16_t MemoryManager::load16(int id, uint64_t address) {
+    // One byte at a time: the two bytes may be on pages that can't be resident together.
+    uint16_t value = 0;
+    for (int byte = 0; byte < 2; ++byte) {
+        makeResident(id, address + byte);
+        if (std::optional<size_t> at = physicalAddress(id, address + byte)) {
+            value = static_cast<uint16_t>(value | physical[*at] << (8 * byte));
+        }
+    }
+    return value;
+}
+
+void MemoryManager::store16(int id, uint64_t address, uint16_t value) {
+    for (int byte = 0; byte < 2; ++byte) {
+        makeResident(id, address + byte);
+        if (std::optional<size_t> at = physicalAddress(id, address + byte)) {
+            physical[*at] = static_cast<uint8_t>(value >> (8 * byte));
+        }
+    }
+}
+
+void MemoryManager::makeResident(int id, uint64_t address) {
+    uint64_t page = address / frameSize;
+    if (!isResident(id, page)) {
+        unpin(id); // the process's own frames may be the only ones that can be taken
+        pageIn(id, {page});
+    }
+}
+
 void MemoryManager::release(int id) {
     auto found = tables.find(id);
     if (found == tables.end()) {
@@ -121,6 +150,10 @@ void MemoryManager::flush() {
 
 uint64_t MemoryManager::frameBytes() const {
     return frameSize;
+}
+
+size_t MemoryManager::frameCount() const {
+    return frames.size();
 }
 
 uint64_t MemoryManager::totalBytes() const {

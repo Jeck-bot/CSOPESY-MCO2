@@ -1775,6 +1775,42 @@ TEST(coresWaitingForMemoryCountAsIdle) {
     CHECK(scheduler.utilization().finished.size() == 2);
 }
 
+TEST(sizelessProgramsGetMemoryForTheirAddresses) {
+    CHECK(memoryForProgram({makeDeclare("x", 1)}, 256) == 256);
+    CHECK(memoryForProgram({makeWrite(0xFE, literal(1))}, 256) == 256);
+    CHECK(memoryForProgram({makeWrite(0xFF, literal(1))}, 256) == 512);
+    CHECK(memoryForProgram({makeRead("y", 0x500)}, 256) == 2048);
+    CHECK(memoryForProgram({makeLoop(2, {makeWrite(0x500, literal(1))})}, 64) == 2048);
+    CHECK(memoryForProgram({makeRead("y", 0x100)}, 4096) == 4096);
+    CHECK(memoryForProgram({makeRead("y", 0xFFFF)}, 256) == 256); // past every memory size
+}
+
+TEST(instructionsLargerThanMemorySwapPagesWhileTheyRun) {
+    // 1 frame of 64 bytes. The WRITE and READ need the symbol table and another page, and the
+    // address 0x7F is on two pages.
+    for (uint64_t address : {uint64_t{0x80}, uint64_t{0x7F}}) {
+        Config config = testConfig(2, SchedulerType::RR, 2, 1, 1, 0);
+        config.maxOverallMem = 64;
+        config.memPerFrame = 64;
+        Scheduler scheduler(config, 1, kSchedulerStore);
+        const char* const names[] = {"a", "b", "c"};
+        for (const char* name : names) {
+            CHECK(scheduler.createProcess(name, 256,
+                                          {makeDeclare("x", 4660), makeWrite(address, variableOperand("x")),
+                                           makeRead("y", address), makePrint("y = ", "y")}));
+        }
+        for (int i = 0; i < 5000 && scheduler.utilization().finished.size() < 3; ++i) {
+            scheduler.tick();
+        }
+        CHECK(scheduler.utilization().finished.size() == 3);
+        for (const char* name : names) {
+            std::optional<ProcessView> view = scheduler.view(name);
+            CHECK(view && !view->crashed && !view->logs.empty() && view->logs.back().text == "y = 4660");
+        }
+        CHECK(scheduler.memoryReport().usedBytes == 0);
+    }
+}
+
 TEST(backgroundThreadRunsTicksUntilStopped) {
     Scheduler scheduler(testConfig(1, SchedulerType::FCFS, 5, 1000000, 1000000, 0), 1, kSchedulerStore);
     scheduler.createProcess("a", 1024);

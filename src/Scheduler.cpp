@@ -65,6 +65,11 @@ void Scheduler::tick() {
             --process.delayLeft; // busy-waiting: the process keeps the core
         } else {
             std::vector<uint64_t> pages = process.pagesFor(process.peek(), memory.frameBytes());
+            // An instruction needing more pages than there are frames starts with as many as fit,
+            // and swaps in the rest while it runs. Waiting for all of them would never end.
+            if (pages.size() > memory.frameCount()) {
+                pages.resize(memory.frameCount());
+            }
             bool loaded = std::all_of(pages.begin(), pages.end(),
                                       [this, id](uint64_t page) { return memory.isResident(id, page); });
             if (!loaded) {

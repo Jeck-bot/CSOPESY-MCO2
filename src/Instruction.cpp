@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <utility>
 
+#include "Config.h"
+
 namespace {
 
 const char* const kVariables[] = {"x", "y", "z"};
@@ -54,6 +56,21 @@ uint64_t executedCount(const Instruction& statement) {
         bodyCount += executedCount(child);
     }
     return bodyCount * statement.repeats;
+}
+
+uint64_t memoryForProgram(const std::vector<Instruction>& program, uint64_t minimumBytes) {
+    uint64_t bytes = minimumBytes;
+    for (const Instruction& statement : program) {
+        if (statement.type == InstructionType::FOR) {
+            bytes = memoryForProgram(statement.body, bytes);
+        } else if ((statement.type == InstructionType::READ || statement.type == InstructionType::WRITE) &&
+                   statement.address <= kMaxMemoryBytes - 2) {
+            while (bytes < statement.address + 2) {
+                bytes *= 2;
+            }
+        }
+    }
+    return bytes;
 }
 
 Instruction randomStatement(std::minstd_rand& rng, const std::string& processName, uint64_t memoryBytes, int depth,

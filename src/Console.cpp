@@ -213,9 +213,8 @@ bool Console::screenCreateProgram(const std::string& arguments) {
         std::cout << "invalid command\n";
         return true;
     }
-    std::optional<uint64_t> memoryBytes =
-        args->sizeText.empty() ? std::optional<uint64_t>(scheduler->rollMemorySize()) : parseMemorySize(args->sizeText);
-    if (!memoryBytes) {
+    std::optional<uint64_t> memoryBytes = parseMemorySize(args->sizeText);
+    if (!args->sizeText.empty() && !memoryBytes) {
         std::cout << "invalid memory allocation\n";
         return true;
     }
@@ -223,6 +222,10 @@ bool Console::screenCreateProgram(const std::string& arguments) {
     if (!program) {
         std::cout << "invalid command\n";
         return true;
+    }
+    if (!memoryBytes) {
+        // No size typed: roll one, then grow it to hold the addresses the program uses.
+        memoryBytes = memoryForProgram(*program, scheduler->rollMemorySize());
     }
     if (!scheduler->createProcess(args->name, *memoryBytes, std::move(*program))) {
         std::cout << "Process " << args->name << " already exists.\n";
