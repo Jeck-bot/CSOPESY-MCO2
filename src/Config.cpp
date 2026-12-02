@@ -10,12 +10,16 @@ namespace {
 
 constexpr uint64_t kMaxValue = 4294967296ULL; // 2^32, the largest value the spec allows
 
+// True for 1 to 19 decimal digits, which always fit in a uint64_t.
+bool isSmallNumber(const std::string& text) {
+    return !text.empty() && text.size() <= 19 &&
+           std::all_of(text.begin(), text.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
+}
+
 // Parses a decimal number within [low, high] into value.
 bool parseNumber(const std::string& key, const std::string& text, uint64_t low, uint64_t high,
                  uint64_t& value, std::string& error) {
-    bool digitsOnly = !text.empty() && text.size() <= 19 &&
-                      std::all_of(text.begin(), text.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
-    if (digitsOnly) {
+    if (isSmallNumber(text)) {
         value = std::stoull(text);
         if (value >= low && value <= high) {
             return true;
@@ -23,6 +27,16 @@ bool parseNumber(const std::string& key, const std::string& text, uint64_t low, 
     }
     error = "Invalid " + key + " \"" + text + "\": must be from " + std::to_string(low) + " to " +
             std::to_string(high) + ".";
+    return false;
+}
+
+// Reads the memory size for key (see isValidMemorySize) into value.
+bool readMemorySize(const std::string& key, const std::string& text, uint64_t& value, std::string& error) {
+    if (std::optional<uint64_t> bytes = parseMemorySize(text)) {
+        value = *bytes;
+        return true;
+    }
+    error = "Invalid " + key + " \"" + text + "\": must be a power of 2 from 64 to 65536.";
     return false;
 }
 
@@ -34,6 +48,17 @@ std::string withoutQuotes(const std::string& text) {
 }
 
 } // namespace
+
+bool isValidMemorySize(uint64_t bytes) {
+    return bytes >= 64 && bytes <= kMaxMemoryBytes && (bytes & (bytes - 1)) == 0;
+}
+
+std::optional<uint64_t> parseMemorySize(const std::string& text) {
+    if (!isSmallNumber(text) || !isValidMemorySize(std::stoull(text))) {
+        return std::nullopt;
+    }
+    return std::stoull(text);
+}
 
 bool parseConfig(std::istream& input, Config& config, std::string& error) {
     Config result;
@@ -63,7 +88,8 @@ bool parseConfig(std::istream& input, Config& config, std::string& error) {
                 return false;
             }
         } else if (key == "quantum-cycles") {
-            if (!parseNumber(key, value, 1, kMaxValue, result.quantumCycles, error)) {
+            // 0 is allowed here because only rr uses the quantum; rr rejects it below.
+            if (!parseNumber(key, value, 0, kMaxValue, result.quantumCycles, error)) {
                 return false;
             }
         } else if (key == "batch-process-freq") {
@@ -83,13 +109,45 @@ bool parseConfig(std::istream& input, Config& config, std::string& error) {
             if (!parseNumber(key, value, 0, kMaxValue, result.delayPerExec, error)) {
                 return false;
             }
+        } else if (key == "max-overall-mem") {
+            if (!readMemorySize(key, value, result.maxOverallMem, error)) {
+                return false;
+            }
+        } else if (key == "mem-per-frame") {
+            if (!readMemorySize(key, value, result.memPerFrame, error)) {
+                return false;
+            }
+        } else if (key == "min-mem-per-proc") {
+            if (!readMemorySize(key, value, result.minMemPerProc, error)) {
+                return false;
+            }
+        } else if (key == "max-mem-per-proc" || key == "max-mem-proc") {
+            // The spec's table names it "max-mem-per-proc"; its description calls it "max-mem-proc".
+            if (!readMemorySize(key, value, result.maxMemPerProc, error)) {
+                return false;
+            }
         }
         // Unknown keys are ignored.
     }
 
+    // Checked here because "scheduler" may come after "quantum-cycles" in the file.
+    if (result.scheduler == SchedulerType::RR && result.quantumCycles == 0) {
+        error = "quantum-cycles must be at least 1 for the rr scheduler.";
+        return false;
+    }
     if (result.minIns > result.maxIns) {
         error = "min-ins (" + std::to_string(result.minIns) + ") cannot be greater than max-ins (" +
                 std::to_string(result.maxIns) + ").";
+        return false;
+    }
+    if (result.memPerFrame > result.maxOverallMem) {
+        error = "mem-per-frame (" + std::to_string(result.memPerFrame) + ") cannot be greater than max-overall-mem (" +
+                std::to_string(result.maxOverallMem) + ").";
+        return false;
+    }
+    if (result.minMemPerProc > result.maxMemPerProc) {
+        error = "min-mem-per-proc (" + std::to_string(result.minMemPerProc) +
+                ") cannot be greater than max-mem-per-proc (" + std::to_string(result.maxMemPerProc) + ").";
         return false;
     }
     config = result;
