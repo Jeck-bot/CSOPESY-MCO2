@@ -60,7 +60,12 @@ void Scheduler::tick() {
         Process& process = *core.process;
         int id = process.getId();
 
-        if (process.delayLeft > 0) {
+        if (process.getMemoryBytes() > memory.totalBytes()) {
+            // A process larger than all of main memory can never get its memory. Page fault handling
+            // retries forever, so the core stays idle (a deadlock when every core holds one).
+            core.waitingForMemory = true;
+            ++idleTicks;
+        } else if (process.delayLeft > 0) {
             ++activeTicks;
             --process.delayLeft; // busy-waiting: the process keeps the core
         } else {
@@ -122,7 +127,8 @@ void Scheduler::tick() {
             core.process = std::move(readyQueue.front());
             readyQueue.pop_front();
             core.quantumUsed = 0;
-            core.waitingForMemory = false;
+            // A process larger than all of main memory waits from the start (see the top of tick).
+            core.waitingForMemory = core.process->getMemoryBytes() > memory.totalBytes();
             core.pagesPinned = false;
             // A process gets its memory the first time it is on a core.
             memory.allocate(core.process->getId(), core.process->getName(), core.process->getMemoryBytes());

@@ -38,7 +38,7 @@ LONG=$'num-cpu 1\nscheduler "fcfs"\nquantum-cycles 5\nbatch-process-freq 1\nmin-
 BATCH=$'num-cpu 4\nscheduler "rr"\nquantum-cycles 5\nbatch-process-freq 1\nmin-ins 1000\nmax-ins 1000\ndelay-per-exec 0'
 HOLD=$'num-cpu 3\nscheduler "fcfs"\nquantum-cycles 5\nbatch-process-freq 1\nmin-ins 1000\nmax-ins 1000\ndelay-per-exec 4294967296'
 STRESS=$'num-cpu 128\nscheduler "rr"\nquantum-cycles 2\nbatch-process-freq 1\nmin-ins 1\nmax-ins 50\ndelay-per-exec 0'
-TINY=$'num-cpu 4\nscheduler "rr"\nquantum-cycles 5\nbatch-process-freq 1\nmin-ins 100\nmax-ins 100\ndelay-per-exec 0\nmax-overall-mem 256\nmem-per-frame 64\nmin-mem-per-proc 256\nmax-mem-per-proc 1024'
+TINY=$'num-cpu 4\nscheduler "rr"\nquantum-cycles 5\nbatch-process-freq 1\nmin-ins 100\nmax-ins 100\ndelay-per-exec 0\nmax-overall-mem 256\nmem-per-frame 64\nmin-mem-per-proc 128\nmax-mem-per-proc 256'
 MEMORY_DEFAULTS='max-overall-mem 16384, mem-per-frame 256, min-mem-per-proc 4096, max-mem-per-proc 4096'
 # The spec's sample screen -c program, as typed in the console (with \" inside the quotes).
 SPEC='DECLARE varA 10; DECLARE varB 5; ADD varA varA varB; WRITE 0x500 varA; READ varC 0x500; PRINT(\"Result: \" + varC)'
@@ -58,9 +58,12 @@ verify "backing store file created" test -f "$WORK/csopesy-backing-store.txt"
 
 # The memory parameters are read and checked.
 run "$TINY" "echo initialize; echo exit"
-expect "memory parameters" '^Initialized: .*, max-overall-mem 256, mem-per-frame 64, min-mem-per-proc 256, max-mem-per-proc 1024$'
+expect "memory parameters" '^Initialized: .*, max-overall-mem 256, mem-per-frame 64, min-mem-per-proc 128, max-mem-per-proc 256$'
 run "${TINY/mem-per-frame 64/mem-per-frame 100}" "echo initialize; echo exit"
 expect "memory sizes must be powers of 2" 'Invalid mem-per-frame "100": must be a power of 2 from 64 to 65536\.'
+run "${TINY/mem-per-frame 64/mem-per-frame 32}" "echo initialize; echo exit"
+expect "small memory sizes are raised to 64" '^Note: mem-per-frame 32 is outside 64 to 65536 bytes; using 64\.$'
+expect "raised frame size is used" '^Initialized: .*, mem-per-frame 64, '
 
 # A bad or missing config.txt leaves the console uninitialized.
 run 'num-cpu 0' "echo initialize; echo 'screen -ls'; echo exit"

@@ -160,9 +160,13 @@ bool Console::handleCommand(const std::string& line) {
 
 void Console::initialize() {
     std::string error;
-    if (!loadConfig("config.txt", config, error)) {
+    std::vector<std::string> notes;
+    if (!loadConfig("config.txt", config, error, &notes)) {
         std::cout << "Could not initialize: " << error << "\n";
         return;
+    }
+    for (const std::string& note : notes) {
+        std::cout << "Note: " << note << "\n";
     }
     scheduler = std::make_unique<Scheduler>(config, std::random_device{}());
     scheduler->start();

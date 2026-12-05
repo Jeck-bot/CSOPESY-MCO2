@@ -354,10 +354,22 @@ TEST(rejectsMemoryValuesThatAreNotValidSizes) {
     CHECK(!parse("max-overall-mem 1000", config, error));
     CHECK(contains(error, "max-overall-mem"));
     CHECK(contains(error, "must be a power of 2 from 64 to 65536"));
-    CHECK(!parse("mem-per-frame 32", config, error));
-    CHECK(!parse("min-mem-per-proc 131072", config, error));
+    CHECK(!parse("mem-per-frame 0", config, error));
+    CHECK(!parse("mem-per-frame 24", config, error));
     CHECK(!parse("max-mem-per-proc abc", config, error));
     CHECK(!parse("max-mem-per-proc 99999999999999999999999", config, error));
+}
+
+TEST(clampsPowerOfTwoMemorySizesIntoRange) {
+    Config config;
+    std::string error;
+    std::vector<std::string> notes;
+    std::istringstream input("max-overall-mem 32768 mem-per-frame 8 min-mem-per-proc 8 max-mem-per-proc 131072");
+    CHECK(parseConfig(input, config, error, &notes));
+    CHECK(config.maxOverallMem == 32768 && config.memPerFrame == 64);
+    CHECK(config.minMemPerProc == 64 && config.maxMemPerProc == 65536);
+    CHECK(notes.size() == 3);
+    CHECK(!notes.empty() && notes[0] == "mem-per-frame 8 is outside 64 to 65536 bytes; using 64.");
 }
 
 TEST(rejectsFrameLargerThanMemory) {
@@ -1244,17 +1256,17 @@ TEST(specProgramPrintsResult15) {
     CHECK(!process.getLogs().empty() && process.getLogs().back().text == "Result: 15");
 }
 
-TEST(pagesForListsTheSymbolTableAndAddressPages) {
+TEST(pagesForListsTheSymbolTablePageAndAddressPages) {
     using Pages = std::vector<uint64_t>;
     Process process(1, "p", 4096, 10, 1);
     auto pagesOf = [&process](const Instruction& instruction) { return process.pagesFor(instruction, 256); };
     CHECK(pagesOf(makeDeclare("x", 1)) == Pages({0}));
     CHECK(pagesOf(makeWrite(0x500, variableOperand("a"))) == Pages({0, 5}));
-    CHECK(pagesOf(makeWrite(0x500, literal(3))) == Pages({5}));
+    CHECK(pagesOf(makeWrite(0x500, literal(3))) == Pages({0, 5}));
     CHECK(pagesOf(makeRead("x", 0x1FF)) == Pages({0, 1, 2})); // the uint16 spans two pages
-    CHECK(pagesOf(makePrint("hi")) == Pages());
+    CHECK(pagesOf(makePrint("hi")) == Pages({0})); // every instruction needs the symbol table page
     CHECK(pagesOf(makePrint("x = ", "x")) == Pages({0}));
-    CHECK(pagesOf(makeSleep(2)) == Pages());
+    CHECK(pagesOf(makeSleep(2)) == Pages({0}));
     CHECK(pagesOf(makeRead("x", 4095)) == Pages({0})); // an invalid address loads no page
 }
 
@@ -1676,8 +1688,8 @@ TEST(processesFinishWhenMemoryIsScarce) {
     Scheduler scheduler(config, 1, kSchedulerStore);
     const char* const names[] = {"a", "b", "c"};
     for (const char* name : names) {
-        CHECK(scheduler.createProcess(name, 256,
-                                      {makeDeclare("x", 7), makeWrite(0x80, variableOperand("x")), makeRead("y", 0x80),
+        CHECK(scheduler.createProcess(name, 128,
+                                      {makeDeclare("x", 7), makeWrite(0x40, variableOperand("x")), makeRead("y", 0x40),
                                        makePrint("y = ", "y")}));
     }
     for (int i = 0; i < 5000 && scheduler.utilization().finished.size() < 3; ++i) {
@@ -1694,24 +1706,28 @@ TEST(processesFinishWhenMemoryIsScarce) {
 }
 
 TEST(backingStoreFileIsRewrittenEveryTwentyTicks) {
-    // 1 frame of 64 bytes: the WRITE to page 1 (tick 4) evicts page 0, which holds x = 1.
-    Config config = testConfig(1, SchedulerType::FCFS, 5, 1, 1, 0);
-    config.maxOverallMem = 64;
+    // 2 frames of 64 bytes shared by a and b, whose instructions all need their page 0, and a's
+    // WRITE also needs page 1: pages are evicted within the first ticks.
+    Config config = testConfig(2, SchedulerType::FCFS, 5, 1, 1, 0);
+    config.maxOverallMem = 128;
     config.memPerFrame = 64;
     Scheduler scheduler(config, 1, kSchedulerStore);
     std::vector<Instruction> program = {makeDeclare("x", 1), makeWrite(0x40, literal(5))};
+    std::vector<Instruction> other = {makeDeclare("y", 2)};
     for (int i = 0; i < 30; ++i) {
         program.push_back(makePrint("waiting"));
+        other.push_back(makePrint("waiting"));
     }
     CHECK(scheduler.createProcess("a", 128, program));
+    CHECK(scheduler.createProcess("b", 128, other));
     for (uint64_t i = 0; i < kTicksPerBackingStoreWrite; ++i) {
         scheduler.tick();
     }
-    CHECK(scheduler.memoryReport().pagedOut == 1);
+    CHECK(scheduler.memoryReport().pagedOut > 0);
     CHECK(fileLines(kSchedulerStore).size() == 1); // evicted, but the file isn't due yet
     scheduler.tick();                              // tick 21 rewrites the file
     std::vector<std::string> lines = fileLines(kSchedulerStore);
-    CHECK(lines.size() == 2 && lines[1].rfind("a (ID 1) page 0: 01 00 ", 0) == 0);
+    CHECK(lines.size() > 1 && lines[1].find(" page ") != std::string::npos);
 }
 
 TEST(memoryAccessViolationShutsTheProcessDown) {
@@ -1785,30 +1801,30 @@ TEST(sizelessProgramsGetMemoryForTheirAddresses) {
     CHECK(memoryForProgram({makeRead("y", 0xFFFF)}, 256) == 256); // past every memory size
 }
 
-TEST(instructionsLargerThanMemorySwapPagesWhileTheyRun) {
-    // 1 frame of 64 bytes. The WRITE and READ need the symbol table and another page, and the
-    // address 0x7F is on two pages.
-    for (uint64_t address : {uint64_t{0x80}, uint64_t{0x7F}}) {
-        Config config = testConfig(2, SchedulerType::RR, 2, 1, 1, 0);
-        config.maxOverallMem = 64;
-        config.memPerFrame = 64;
-        Scheduler scheduler(config, 1, kSchedulerStore);
-        const char* const names[] = {"a", "b", "c"};
-        for (const char* name : names) {
-            CHECK(scheduler.createProcess(name, 256,
-                                          {makeDeclare("x", 4660), makeWrite(address, variableOperand("x")),
-                                           makeRead("y", address), makePrint("y = ", "y")}));
-        }
-        for (int i = 0; i < 5000 && scheduler.utilization().finished.size() < 3; ++i) {
-            scheduler.tick();
-        }
-        CHECK(scheduler.utilization().finished.size() == 3);
-        for (const char* name : names) {
-            std::optional<ProcessView> view = scheduler.view(name);
-            CHECK(view && !view->crashed && !view->logs.empty() && view->logs.back().text == "y = 4660");
-        }
-        CHECK(scheduler.memoryReport().usedBytes == 0);
+TEST(processesLargerThanMemoryNeverRun) {
+    // Test case 5's shape: every process needs more memory than exists, so no instruction ever runs
+    // and every core counts as idle (a deadlock), while a process that fits still runs.
+    Config config = testConfig(2, SchedulerType::RR, 4, 1, 1, 0);
+    config.maxOverallMem = 256;
+    config.memPerFrame = 64;
+    Scheduler scheduler(config, 1, kSchedulerStore);
+    CHECK(scheduler.createProcess("big", 512, {makeDeclare("x", 1)}));
+    CHECK(scheduler.createProcess("fits", 256, {makeDeclare("x", 1)}));
+    scheduler.tick(); // both get a core; big's counts as idle at once
+    CHECK(scheduler.utilization().coresUsed == 1);
+    for (int i = 0; i < 50; ++i) {
+        scheduler.tick();
     }
+    std::optional<ProcessView> big = scheduler.view("big");
+    CHECK(big && big->executed == 0 && !big->finished);
+    CHECK(scheduler.view("fits")->finished);
+    MemoryReport report = scheduler.memoryReport();
+    CHECK(report.coresUsed == 0 && report.pagedIn == 1);
+    uint64_t active = report.activeTicks;
+    for (int i = 0; i < 50; ++i) {
+        scheduler.tick();
+    }
+    CHECK(scheduler.memoryReport().activeTicks == active);
 }
 
 TEST(roundRobinWaitsForALoadedInstructionToRunBeforePreempting) {

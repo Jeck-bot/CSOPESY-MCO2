@@ -4,6 +4,7 @@
 #include <istream>
 #include <optional>
 #include <string>
+#include <vector>
 
 enum class SchedulerType { FCFS, RR };
 
@@ -25,6 +26,7 @@ struct Config {
     uint64_t maxMemPerProc = 4096;               // max-mem-per-proc   processes, rolled in [min, max]
 };
 
+constexpr uint64_t kMinMemoryBytes = 64;    // 2^6, the smallest memory size
 constexpr uint64_t kMaxMemoryBytes = 65536; // 2^16, the largest memory size
 
 // True if bytes is a power of 2 from 64 (2^6) to 65536 (2^16), the spec's range for every memory size.
@@ -35,7 +37,9 @@ std::optional<uint64_t> parseMemorySize(const std::string& text);
 
 // Reads whitespace-separated "key value" pairs into config. Keys that are missing keep the
 // defaults above. Returns false and sets error, leaving config unchanged, if a value is invalid.
-bool parseConfig(std::istream& input, Config& config, std::string& error);
+// A memory size that is a power of 2 outside [64, 65536] is clamped into range, with a note in notes.
+bool parseConfig(std::istream& input, Config& config, std::string& error, std::vector<std::string>* notes = nullptr);
 
 // Reads the config file at path with parseConfig.
-bool loadConfig(const std::string& path, Config& config, std::string& error);
+bool loadConfig(const std::string& path, Config& config, std::string& error,
+                std::vector<std::string>* notes = nullptr);
