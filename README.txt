@@ -44,7 +44,8 @@ Space-separated "key value" pairs. Missing keys keep their defaults.
     min-mem-per-proc             memory of scheduler-start processes, rolled
     max-mem-per-proc             from this range (defaults 4096 and 4096)
 batch-process-freq is counted in CPU ticks (one tick is 10 ms).
-Memory sizes are powers of 2 from 64 to 65536 bytes.
+Memory sizes are powers of 2 from 64 to 65536 bytes. A power of 2 outside
+that range is raised to 64 or lowered to 65536, and initialize prints a note.
 
 Commands
 --------
@@ -86,12 +87,13 @@ Each process has its own memory. Its first 64 bytes hold up to 32 uint16
 variables; READ and WRITE use addresses (in hex) anywhere in its memory.
 Using an address outside it shuts the process down.
 
-Memory is demand-paged. A page is loaded into a frame when an instruction
-first needs it, which costs a CPU tick (a page fault). When no frame is free,
+Memory is demand-paged. Every instruction needs page 0 (the symbol table);
+READ and WRITE also need the page(s) of their address. A page is loaded into
+a frame when an instruction needs it, which costs a CPU tick (a page fault). When no frame is free,
 the page loaded longest ago is moved to the backing store,
 csopesy-backing-store.txt in the folder the program runs from. The file
 lists every swapped-out page and can be opened at any time.
-An instruction that needs more pages than there are frames swaps them in
-one at a time as it runs.
+A process larger than max-overall-mem can never get its memory: its core
+waits forever and counts as idle (with every core holding one, a deadlock).
 A core whose process is waiting for a frame counts as idle, although
 screen -ls still lists that process as running.

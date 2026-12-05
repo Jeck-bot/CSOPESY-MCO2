@@ -30,11 +30,20 @@ bool parseNumber(const std::string& key, const std::string& text, uint64_t low, 
     return false;
 }
 
-// Reads the memory size for key (see isValidMemorySize) into value.
-bool readMemorySize(const std::string& key, const std::string& text, uint64_t& value, std::string& error) {
-    if (std::optional<uint64_t> bytes = parseMemorySize(text)) {
-        value = *bytes;
-        return true;
+// Reads the memory size for key into value. A power of 2 outside the spec's range [2^6, 2^16] is
+// clamped into it, and a note saying so is added to notes, so the system never runs outside that range.
+bool readMemorySize(const std::string& key, const std::string& text, uint64_t& value, std::string& error,
+                    std::vector<std::string>* notes) {
+    if (isSmallNumber(text)) {
+        uint64_t bytes = std::stoull(text);
+        if (bytes > 0 && (bytes & (bytes - 1)) == 0) {
+            value = std::clamp<uint64_t>(bytes, kMinMemoryBytes, kMaxMemoryBytes);
+            if (value != bytes && notes) {
+                notes->push_back(key + " " + text + " is outside 64 to 65536 bytes; using " + std::to_string(value) +
+                                 ".");
+            }
+            return true;
+        }
     }
     error = "Invalid " + key + " \"" + text + "\": must be a power of 2 from 64 to 65536.";
     return false;
@@ -50,7 +59,7 @@ std::string withoutQuotes(const std::string& text) {
 } // namespace
 
 bool isValidMemorySize(uint64_t bytes) {
-    return bytes >= 64 && bytes <= kMaxMemoryBytes && (bytes & (bytes - 1)) == 0;
+    return bytes >= kMinMemoryBytes && bytes <= kMaxMemoryBytes && (bytes & (bytes - 1)) == 0;
 }
 
 std::optional<uint64_t> parseMemorySize(const std::string& text) {
@@ -60,7 +69,7 @@ std::optional<uint64_t> parseMemorySize(const std::string& text) {
     return std::stoull(text);
 }
 
-bool parseConfig(std::istream& input, Config& config, std::string& error) {
+bool parseConfig(std::istream& input, Config& config, std::string& error, std::vector<std::string>* notes) {
     Config result;
     std::string key;
     while (input >> key) {
@@ -110,20 +119,20 @@ bool parseConfig(std::istream& input, Config& config, std::string& error) {
                 return false;
             }
         } else if (key == "max-overall-mem") {
-            if (!readMemorySize(key, value, result.maxOverallMem, error)) {
+            if (!readMemorySize(key, value, result.maxOverallMem, error, notes)) {
                 return false;
             }
         } else if (key == "mem-per-frame") {
-            if (!readMemorySize(key, value, result.memPerFrame, error)) {
+            if (!readMemorySize(key, value, result.memPerFrame, error, notes)) {
                 return false;
             }
         } else if (key == "min-mem-per-proc") {
-            if (!readMemorySize(key, value, result.minMemPerProc, error)) {
+            if (!readMemorySize(key, value, result.minMemPerProc, error, notes)) {
                 return false;
             }
         } else if (key == "max-mem-per-proc" || key == "max-mem-proc") {
             // The spec's table names it "max-mem-per-proc"; its description calls it "max-mem-proc".
-            if (!readMemorySize(key, value, result.maxMemPerProc, error)) {
+            if (!readMemorySize(key, value, result.maxMemPerProc, error, notes)) {
                 return false;
             }
         }
@@ -154,11 +163,11 @@ bool parseConfig(std::istream& input, Config& config, std::string& error) {
     return true;
 }
 
-bool loadConfig(const std::string& path, Config& config, std::string& error) {
+bool loadConfig(const std::string& path, Config& config, std::string& error, std::vector<std::string>* notes) {
     std::ifstream file(path);
     if (!file) {
         error = "Could not open " + path + ".";
         return false;
     }
-    return parseConfig(file, config, error);
+    return parseConfig(file, config, error, notes);
 }

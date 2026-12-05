@@ -33,34 +33,10 @@ const Instruction& Process::peek() {
 }
 
 std::vector<uint64_t> Process::pagesFor(const Instruction& instruction, uint64_t frameBytes) const {
-    bool usesVariable = false;
-    bool usesAddress = false;
-    switch (instruction.type) {
-    case InstructionType::PRINT:
-        usesVariable = !instruction.variable.empty();
-        break;
-    case InstructionType::DECLARE:
-    case InstructionType::ADD:
-    case InstructionType::SUBTRACT:
-        usesVariable = true;
-        break;
-    case InstructionType::READ:
-        usesVariable = true;
-        usesAddress = true;
-        break;
-    case InstructionType::WRITE:
-        usesVariable = instruction.first.isVariable;
-        usesAddress = true;
-        break;
-    case InstructionType::SLEEP:
-    case InstructionType::FOR:
-        break;
-    }
-
-    std::vector<uint64_t> pages;
-    if (usesVariable) {
-        pages.push_back(0);
-    }
+    // Every instruction needs page 0, which holds the symbol table: the spec runs an instruction
+    // only once a valid page is found, and each instruction executed may page in and out.
+    bool usesAddress = instruction.type == InstructionType::READ || instruction.type == InstructionType::WRITE;
+    std::vector<uint64_t> pages = {0};
     if (usesAddress && isValidAddress(instruction.address)) {
         // The uint16 is at address and address + 1, which may be on two pages.
         for (uint64_t page : {instruction.address / frameBytes, (instruction.address + 1) / frameBytes}) {
